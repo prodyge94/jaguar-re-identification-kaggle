@@ -1,0 +1,9 @@
+tensorflow~=2.20.0
+numpy~=2.4.1
+pandas~=3.0.0
+kaggle~=1.8.3
+kagglehub~=0.4.2
+ipywidgets
+jupyterlab-widgets
+tqdm
+widgetsnbextension

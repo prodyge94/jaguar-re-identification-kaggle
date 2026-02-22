@@ -1,0 +1,43 @@
+# Secrets
+kaggle.json
+.env
+.env.*
+!.env.example
+
+# kaggle
+kaggle/*
+!kaggle/.gitkeep
+!kaggle/input/competitions/.gitkeep
+!kaggle/working/.gitkeep
+
+# Training artifacts
+checkpoints/
+models/
+logs/tensorboard/
+!logs/tensorboard/.gitkeep
+runs/
+outputs/
+preprocess_debug/
+preprocessed_cache/
+
+my_submission.csv
+*.keras
+*.h5
+*.hdf5
+*.ckpt
+*.tfevents*
+
+
+# Python
+__pycache__/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/settings.json
+
+playground
