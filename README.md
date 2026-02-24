@@ -28,13 +28,12 @@ En local, le code peut lire les credentials depuis:
 
 Dataset et chemins sont definis via `PathsConfig` dans chaque notebook.
 
-Important:
 
 - la version actuelle des notebooks est configurée pour des chemins competition:
   - `/kaggle/input/competitions/jaguar-re-id/...`
 - les chemins peuvent être adaptés via `PathsConfig` (train) et `SubmitConfig` (submit).
 
-## 3) Notebook Train - `03_train_linear.ipynb`
+## 3) Notebook Train - `train-*.ipynb`
 
 ## 3.1 Cellule de config (point principal)
 
@@ -61,8 +60,8 @@ Signification :
 - `SKIP_COMPLETED`: si `True`, le notebook lit `runs_summary.csv` et saute les `run_id` deja marqués `status=done`. La clé de décision est le `run_id` (pas la comparaison des hyperparamètres).
 - `UPLOAD_TO_KAGGLE`: si `True`, le notebook publie chaque run via `kagglehub.model_upload`. Si `False`, il n'upload rien et garde seulement les artefacts locaux.
 - `PRIMARY_METRIC`: nom de la métrique de référence (ex: `val_acc`, `val_loss`). Elle sert a:
-  - trier le resum" final des runs
-  - d"cider les promotions champion
+  - trier le resumé final des runs
+  - décider les promotions champion
 - `HIGHER_IS_BETTER`: direction d'optimisation de `PRIMARY_METRIC`.
   - `True`: une valeur plus grande est meilleure (cas typique `val_acc`)
   - `False`: une valeur plus petite est meilleure (cas typique `val_loss`)
@@ -119,8 +118,8 @@ Note:
 
 Quand `use_preprocessed_cache=True`:
 
-- les images preprocessees sont stock"es dans `/kaggle/working/preprocessed_cache/...`
-- les runs suivants r"utilisent ce cache si signature preprocess identique
+- les images preprocessees sont stockées dans `/kaggle/working/preprocessed_cache/...`
+- les runs suivants réutilisent ce cache si signature preprocess identique
 
 Bloc `BASE_CONFIG["cache"]`:
 
@@ -149,20 +148,20 @@ Bloc `BASE_CONFIG["champion"]`:
 
 - `enabled`
 - `scope`: `global`, `by_family`, `global_and_family`
-- `require_uploaded`: ne considere que runs uploadés
+- `require_uploaded`: ne considère que runs uploadés
 - `publish_kaggle_alias`: publie un alias Kaggle champion
 - `global_alias_slug`: alias global (ex: `champion`)
 - `family_alias_prefix`: prefix alias famille (ex: `champion-`)
-- `model_complexity_rank`: si égalite metrique, quel modèle retenu ?
+- `model_complexity_rank`: si égalite metrique, détermine quel modèle est retenu
 
 Comportement:
 
-1. a la fin de chaque run `done`, le notebook compare au champion courant
+1. à la fin de chaque run `done`, le notebook compare au champion courant
 2. promotion uniquement si strictement meilleur selon:
    - `PRIMARY_METRIC`
    - `HIGHER_IS_BETTER`
 3. en cas d'égalite metrique: famille la plus simple selon `model_complexity_rank`
-4. ecrit/maj:
+4. écriture/mise à jour:
    - `champion_global.json`
    - `champions_by_family.json`
    - `champion_history.csv`
@@ -172,8 +171,8 @@ Comportement:
 
 Attention:
 
-- `publish_kaggle_alias=True` d"clenche un upload additionnel lors d'une promotion champion.
-- en mode `fail hard`, un echec sur cet upload fait echouer le run.
+- `publish_kaggle_alias=True` déclenche un upload additionnel lors d'une promotion champion.
+- en mode `fail hard`, un échec sur cet upload fait echouer le run.
 
 ## 3.6 Resumé des expérimentations
 
@@ -186,7 +185,7 @@ Attention:
 - infos champion (`champion_updated`, `champion_scope`)
 - error / traceback si échec
 
-## 4) Notebook Submit - `04_submit_linear.ipynb`
+## 4) Notebook Submit - `submit-*.ipynb`
 
 ## 4.1 Choix de la source modele
 
@@ -198,7 +197,7 @@ Dans `SubmitConfig`:
 
 Par defaut, le handle pointe vers l'alias champion:
 
-- `revver/jaguar-re-id-reid-linear/keras/champion`
+- `revver/jaguar-re-id-reid-<model_type>/keras/champion où <model_type> peut être linear, mlp, etc`
 
 ## 4.2 Validation stricte metadata
 
@@ -231,15 +230,15 @@ Cellule finale:
 - si `True`, appelle `api.competition_submit(...)`
 - `MESSAGE` sert de commentaire de soumission (historique Kaggle)
 
-## 5) Procedure équipe récommandee
+## 5) Procédure équipe récommandee
 
-1. Lancer `03_train_linear.ipynb` sur Kaggle.
+1. Lancer `train_*.ipynb` sur Kaggle.
 2. Verifier que le run finit en `status=done` et `uploaded=True`.
 3. Verifier la creation/maj:
    - `champion_global.json`
    - `champions_by_family.json`
    - `champion_history.csv`
-4. Lancer `04_submit_linear.ipynb` avec:
+4. Lancer `submit_*.ipynb` avec:
    - `model_source="kaggle"`
    - `kaggle_model_handle` sur alias `champion` (ou handle specifique)
 5. Générer `my_submission.csv`.
