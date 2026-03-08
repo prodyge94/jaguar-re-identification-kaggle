@@ -1,0 +1,15 @@
+{
+  "arch": "CNN-baseline",
+  "img_size": 224,
+  "resize_mode": "trim_pad",
+  "trim_black_thresh": 8.0,
+  "emb_dim": 256,
+  "lr": 0.001,
+  "batch_size": 96,
+  "epochs": 100,
+  "aug": "light",
+  "label_smoothing": 0.0,
+  "ibmap_query_per_id": 1,
+  "ibmap_min_images_per_id": 2,
+  "ibmap_metric_name": "val_ibmap"
+}

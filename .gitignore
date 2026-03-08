@@ -41,3 +41,7 @@ venv/
 !.vscode/settings.json
 
 playground
+
+models_artifacts*
+kaggle_tb_logs/*
+!kaggle_tb_logs/.gitkeep

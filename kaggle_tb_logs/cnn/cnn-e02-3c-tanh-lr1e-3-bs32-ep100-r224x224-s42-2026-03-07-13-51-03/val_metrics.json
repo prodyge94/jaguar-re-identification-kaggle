@@ -1,0 +1,15 @@
+{
+  "loss": 1.4968576431274414,
+  "last_val_ibmap": 0.42878076434135437,
+  "best_val_ibmap": 0.4626274108886719,
+  "last_val_rank1": 0.5416666865348816,
+  "best_val_rank1": 0.625,
+  "last_val_rank5": 0.75,
+  "best_val_rank5": 0.75,
+  "last_val_rank10": 0.75,
+  "best_val_rank10": 0.7916666865348816,
+  "last_val_identity_ap_std": 0.2742893099784851,
+  "best_val_identity_ap_std": 0.1926664263010025,
+  "last_val_identity_ap_p10": 0.04948938265442848,
+  "best_val_identity_ap_p10": 0.0631718784570694
+}
