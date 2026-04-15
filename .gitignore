@@ -19,6 +19,7 @@ runs/
 outputs/
 preprocess_debug/
 preprocessed_cache/
+resized_cache/
 
 my_submission.csv
 *.keras
