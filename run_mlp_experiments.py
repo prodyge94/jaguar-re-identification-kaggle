@@ -1,11 +1,11 @@
 """
-Run all 7 MLP experiments for TensorBoard comparison.
+Run all 10 MLP experiments (E00-E09) for TensorBoard comparison.
 Execute from repo root: python run_mlp_experiments.py
 """
 import os, json, random, time, sys
 
 os.environ["TF_DETERMINISTIC_OPS"] = "1"
-os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"  # reduce TF noise
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 
 import numpy as np
 import pandas as pd
@@ -30,10 +30,6 @@ PREFETCH_BUFFER_SIZE = 1
 # ── Paths ──
 MODELS_ROOT = "./models"
 os.makedirs(MODELS_ROOT, exist_ok=True)
-
-# ═══════════════════════════════════════════════════════
-# Helper functions (from notebook cells 1, 3, 5, 7, 11)
-# ═══════════════════════════════════════════════════════
 
 from datetime import datetime
 from pathlib import Path
@@ -430,6 +426,18 @@ class IdentityBalancedMAPCallback(tf.keras.callbacks.Callback):
         print(f" - {self.metric_name}: {score:.5f} - val_rank1: {r1:.5f} - val_rank5: {r5:.5f} - val_rank10: {r10:.5f}")
 
 
+def build_optimizer(config):
+    """Build optimizer from config. Supports Adam, SGD (with optional momentum)."""
+    opt_name = str(config.get("optimizer", "adam")).lower()
+    lr = float(config.get("lr", 1e-3))
+    if opt_name == "adam":
+        return tf.keras.optimizers.Adam(learning_rate=lr)
+    if opt_name in ("sgd", "sgd_momentum"):
+        momentum = float(config.get("momentum", 0.9 if opt_name == "sgd_momentum" else 0.0))
+        return tf.keras.optimizers.SGD(learning_rate=lr, momentum=momentum)
+    raise ValueError(f"Unknown optimizer: {opt_name}")
+
+
 def build_training_callbacks(config, run_directory_path, query_df, gallery_df, metric_name):
     tb_dir = os.path.join(run_directory_path, "tb")
     os.makedirs(tb_dir, exist_ok=True)
@@ -498,11 +506,12 @@ def run_experiment(config, build_fn, full_train_df, train_split_df, val_split_df
     os.makedirs(rd, exist_ok=True)
     metric_name = config.get("ibmap_metric_name", "val_ibmap")
 
+    opt_label = config.get("optimizer", "adam")
     print(f"\n{'='*60}")
     print(f"RUN: {run_name}")
     print(f"  arch={config.get('arch')} emb_dim={config.get('emb_dim')} "
           f"hidden={config.get('hidden_units', [512])} dropout={config.get('dropout', 0.0)} "
-          f"lr={config.get('lr')}")
+          f"bn={config.get('batch_norm', False)} lr={config.get('lr')} opt={opt_label}")
     print(f"  query={len(q_df)} gallery={len(g_df)} "
           f"identities={q_df['label'].nunique() if len(q_df) else 0}")
     print(f"{'='*60}")
@@ -516,7 +525,7 @@ def run_experiment(config, build_fn, full_train_df, train_split_df, val_split_df
     val_ds = make_val_ds(vl_df, config)
 
     model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=config["lr"]),
+        optimizer=build_optimizer(config),
         loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
     )
 
@@ -543,36 +552,52 @@ def run_experiment(config, build_fn, full_train_df, train_split_df, val_split_df
     }
 
 
-# ═══════════════════════════════════════════
-# MLP builder and experiment configurations
-# ═══════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════
+# MLP builder — supports ReLU/Tanh, Dropout, Batch Normalization
+# ═══════════════════════════════════════════════════════════════
 
 def build_mlp_generic(config, input_shape, num_classes, run_name):
     emb_dim = int(config["emb_dim"])
     hidden_units = config.get("hidden_units", [512])
     activation = config.get("activation", "relu")
     dropout_rate = float(config.get("dropout", 0.0))
+    use_bn = bool(config.get("batch_norm", False))
 
     inputs = tf.keras.Input(input_shape)
     x = tf.keras.layers.Rescaling(1.0 / 255)(inputs)
     x = tf.keras.layers.Flatten()(x)
+
     for units in hidden_units:
-        x = tf.keras.layers.Dense(units, activation=activation)(x)
+        x = tf.keras.layers.Dense(units)(x)
+        if use_bn:
+            x = tf.keras.layers.BatchNormalization()(x)
+        x = tf.keras.layers.Activation(activation)(x)
         if dropout_rate > 0:
             x = tf.keras.layers.Dropout(dropout_rate)(x)
+
     x = tf.keras.layers.Dense(emb_dim, name="emb")(x)
     logits = tf.keras.layers.Dense(num_classes, name="logits")(x)
     return tf.keras.Model(inputs, logits, name=run_name)
 
 
+# ═══════════════════════════════════════════════════════════════
+# Base config and experiments
+# ═══════════════════════════════════════════════════════════════
+
 BASE_MLP_CFG = {
     "img_size": 224,
     "resize_mode": "trim_pad",
     "trim_black_thresh": 8.0,
-    "emb_dim": 32,
+    "emb_dim": 64,
+    "hidden_units": [512],
+    "activation": "relu",
+    "dropout": 0.0,
+    "batch_norm": False,
+    "optimizer": "adam",
     "lr": 1e-3,
+    "momentum": 0.0,
     "batch_size": 64,
-    "epochs": 50,  # reduced from 100 for CPU
+    "epochs": 100,
     "train_seed": SEED,
     "eval_seed": SEED,
     "aug": "light",
@@ -582,7 +607,7 @@ BASE_MLP_CFG = {
     "checkpoint_monitor": "val_ibmap",
     "checkpoint_mode": "max",
     "checkpoint_save_best_only": True,
-    "early_stopping_patience": 10,
+    "early_stopping_patience": 15,
     "early_stopping_min_delta": 0.0,
     "early_stopping_restore_best_weights": True,
     "tensorboard_update_freq": "epoch",
@@ -595,36 +620,114 @@ def make_cfg(**overrides):
     return cfg
 
 
-EXPERIMENTS = [
-    ("E00", make_cfg(
-        run_id="mlp-e00-baseline", arch="MLPE00-Baseline",
-        emb_dim=1, hidden_units=[512], activation="relu", dropout=0.0, lr=1e-3,
+# ── E00 : Baseline — [512] ReLU, Adam lr=1e-3, emb=64
+# Point de départ : architecture MLP minimale avec un seul bloc dense.
+# On établit une référence pour mesurer l'impact de chaque changement futur.
+
+# ── E01 : Activation Tanh — même config que E00 mais avec Tanh
+# Hypothèse : Tanh sature-t-elle plus vite que ReLU, comme dans les CNN ?
+# On isole l'effet de l'activation avant toute autre modification.
+
+# ── E02 : LR élevé — Adam lr=1e-2
+# Hypothèse : un LR plus grand accélère-t-il la convergence ou déstabilise-t-il ?
+# Même architecture que E00 pour isoler l'effet du LR.
+
+# ── E03 : LR faible — Adam lr=1e-4
+# Hypothèse : un LR plus petit donne-t-il une convergence plus propre ?
+# On donne plus de patience (20 epochs) pour compenser la convergence lente.
+
+# ── E04 : SGD + momentum — SGD lr=1e-2, momentum=0.9
+# Hypothèse : SGD avec momentum (comme dans les CNN) est-il compétitif face à Adam ?
+# On garde la même architecture de E00 pour une comparaison directe.
+
+# ── E05 : Embedding dim=128 — même config que E00 mais emb_dim=128
+# Hypothèse : plus de dimensions d'embedding => meilleure séparabilité des identités.
+# L'embedding est le goulot d'étranglement pour le ranking cosinus.
+
+# ── E06 : Profondeur — [512, 256], emb=64, Adam lr=1e-3
+# Hypothèse : 2 couches cachées permettent-elles d'apprendre des features plus abstraites ?
+# On compare avec E00 (même emb_dim, même optimizer) en ajoutant uniquement de la profondeur.
+
+# ── E07 : Profondeur + grande dim — [512, 256], emb=128, Adam lr=1e-3
+# Hypothèse : combiner plus de profondeur (E06) ET plus de dim d'embedding (E05) donne le meilleur résultat ?
+# C'est l'architecture la plus riche testée jusqu'ici.
+
+# ── E08 : Dropout sur meilleure config — [512, 256], emb=128, dropout=0.3
+# Hypothèse : si E07 sur-apprend, le dropout améliore-t-il la généralisation ?
+# On s'appuie sur la meilleure architecture observée (E07) pour tester la régularisation.
+
+# ── E09 : Batch Normalization sur meilleure config — [512, 256], emb=128, BN=True
+# Hypothèse : la BN stabilise-t-elle l'apprentissage et améliore-t-elle les performances ?
+# La BN normalise les activations inter-couches, ce qui peut accélérer et stabiliser la convergence.
+
+# ── 5 seeds pour mesurer la variance inter-run ──
+SEEDS = [42, 123, 456, 789, 1337]
+
+# Base experiment definitions (sans seed)
+_BASE_EXPERIMENTS = [
+    ("E00", dict(
+        arch="MLPE00-Baseline",
+        emb_dim=64, hidden_units=[512], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-3,
     )),
-    ("E01", make_cfg(
-        run_id="mlp-e01-emb32", arch="MLPE01-Emb32",
-        emb_dim=32, hidden_units=[512], activation="relu", dropout=0.0, lr=1e-3,
+    ("E01", dict(
+        arch="MLPE01-Tanh",
+        emb_dim=64, hidden_units=[512], activation="tanh", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-3,
     )),
-    ("E02", make_cfg(
-        run_id="mlp-e02-emb128", arch="MLPE02-Emb128",
-        emb_dim=128, hidden_units=[512], activation="relu", dropout=0.0, lr=1e-3,
+    ("E02", dict(
+        arch="MLPE02-LR1e2",
+        emb_dim=64, hidden_units=[512], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-2,
     )),
-    ("E03", make_cfg(
-        run_id="mlp-e03-deep2", arch="MLPE03-Deep512x256",
-        emb_dim=32, hidden_units=[512, 256], activation="relu", dropout=0.0, lr=1e-3,
+    ("E03", dict(
+        arch="MLPE03-LR1e4",
+        emb_dim=64, hidden_units=[512], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-4,
+        early_stopping_patience=20,
     )),
-    ("E04", make_cfg(
-        run_id="mlp-e04-deep3", arch="MLPE04-Deep512x256x128",
-        emb_dim=32, hidden_units=[512, 256, 128], activation="relu", dropout=0.0, lr=1e-3,
+    ("E04", dict(
+        arch="MLPE04-SGDMomentum",
+        emb_dim=64, hidden_units=[512], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="sgd_momentum", lr=1e-2, momentum=0.9,
     )),
-    ("E05", make_cfg(
-        run_id="mlp-e05-drop03", arch="MLPE05-Drop03-Deep512x256",
-        emb_dim=32, hidden_units=[512, 256], activation="relu", dropout=0.3, lr=1e-3,
+    ("E05", dict(
+        arch="MLPE05-Emb128",
+        emb_dim=128, hidden_units=[512], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-3,
     )),
-    ("E06", make_cfg(
-        run_id="mlp-e06-lr1e4", arch="MLPE06-LR1e4-Deep512x256",
-        emb_dim=32, hidden_units=[512, 256], activation="relu", dropout=0.3, lr=1e-4,
+    ("E06", dict(
+        arch="MLPE06-Deep512x256",
+        emb_dim=64, hidden_units=[512, 256], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-3,
+    )),
+    ("E07", dict(
+        arch="MLPE07-Deep512x256-Emb128",
+        emb_dim=128, hidden_units=[512, 256], activation="relu", dropout=0.0,
+        batch_norm=False, optimizer="adam", lr=1e-3,
+    )),
+    ("E08", dict(
+        arch="MLPE08-Dropout03",
+        emb_dim=128, hidden_units=[512, 256], activation="relu", dropout=0.3,
+        batch_norm=False, optimizer="adam", lr=1e-3,
+    )),
+    ("E09", dict(
+        arch="MLPE09-BatchNorm",
+        emb_dim=128, hidden_units=[512, 256], activation="relu", dropout=0.0,
+        batch_norm=True, optimizer="adam", lr=1e-3,
     )),
 ]
+
+# Expand: chaque expérience × 5 seeds
+# Nommage clair : mlp-e00-baseline-s42, mlp-e00-baseline-s123, etc.
+EXPERIMENTS = []
+for exp_id, overrides in _BASE_EXPERIMENTS:
+    exp_slug = exp_id.lower()  # e00, e01, ...
+    arch_slug = overrides["arch"].lower().replace("mlpe0", "").replace("mlpe", "").split("-", 1)[-1]
+    for seed in SEEDS:
+        run_id = f"mlp-{exp_slug}-{arch_slug}-s{seed}"
+        cfg = make_cfg(run_id=run_id, train_seed=seed, eval_seed=seed, **overrides)
+        EXPERIMENTS.append((f"{exp_id}-s{seed}", cfg))
 
 
 # ═══════════════════════════
@@ -632,16 +735,23 @@ EXPERIMENTS = [
 # ═══════════════════════════
 
 if __name__ == "__main__":
+    # Optionally run a subset: python run_mlp_experiments.py E02 E03
+    subset = sys.argv[1:] if len(sys.argv) > 1 else None
+
+    to_run = [(eid, cfg) for eid, cfg in EXPERIMENTS if subset is None or eid in subset]
+
     print(f"\n{'#'*60}")
-    print(f"# Running {len(EXPERIMENTS)} MLP experiments")
+    print(f"# Running {len(to_run)} MLP experiments")
     print(f"# Device: CPU")
     print(f"# Max epochs: {BASE_MLP_CFG['epochs']} (early stopping patience={BASE_MLP_CFG['early_stopping_patience']})")
+    if subset:
+        print(f"# Subset: {subset}")
     print(f"{'#'*60}\n")
 
     results = []
     total_start = time.time()
 
-    for exp_id, cfg in EXPERIMENTS:
+    for exp_id, cfg in to_run:
         print(f"\n>>> Starting {exp_id} <<<")
         t0 = time.time()
         result = run_experiment(
@@ -659,7 +769,6 @@ if __name__ == "__main__":
 
     total_elapsed = time.time() - total_start
 
-    # ── Summary ──
     print(f"\n\n{'='*80}")
     print(f"ALL EXPERIMENTS COMPLETE  ({total_elapsed/60:.1f} min total)")
     print(f"{'='*80}")
